@@ -1,77 +1,398 @@
+import type {
+  Curso,
+  CursoRelatorio,
+  Instituicao,
+  ResumoSistema,
+  UsuarioLista,
+  StatusCurso,
+  InscricaoResumo,
+  StatusInscricao,
+} from "../types";
+
 import { lerToken } from "./sessao";
 
 export const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? "https://deppiapi-q96m.onrender.com"
 ).replace(/\/$/, "");
 
-export async function apiFetch(
-  caminho: string,
-  init: RequestInit = {},
-): Promise<Response> {
-  const headers = new Headers(init.headers);
-  const token = lerToken();
-
-  if (
-    init.body &&
-    !(typeof FormData !== "undefined" && init.body instanceof FormData) &&
-    !headers.has("Content-Type")
-  ) {
-    headers.set("Content-Type", "application/json");
-  }
-
-  if (token && !headers.has("Authorization")) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-
+async function chamar(caminho: string, init: RequestInit = {}) {
   const resposta = await fetch(`${API_URL}${caminho}`, {
     ...init,
-    headers,
+    headers: {
+      ...(init.body && !(init.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
+      Authorization: `Bearer ${lerToken()}`,
+      ...init.headers,
+    },
   });
 
   if (!resposta.ok) {
-    let mensagem = `Erro ${resposta.status}`;
-
+    let msg = `Erro ${resposta.status}`;
     try {
-      const corpo: unknown = await resposta.json();
-
-      if (corpo && typeof corpo === "object") {
-        const dados = corpo as {
-          mensagem?: string;
-          msg?: string;
-          error?: string;
-          erro?: string;
-          erros?: { message?: string }[];
-        };
-
-        mensagem =
-          dados.mensagem ??
-          dados.msg ??
-          dados.error ??
-          dados.erro ??
-          dados.erros?.[0]?.message ??
-          mensagem;
-      }
-    } catch {
-
-    }
-
-    throw new Error(mensagem);
+      const corpo = await resposta.json();
+      msg = corpo.mensagem ?? corpo.msg ?? corpo.error ?? msg;
+    } catch { }
+    throw new Error(msg);
   }
-
   return resposta;
-
 }
 
-export async function abrirDocumento(documentoId: string) {
+export async function buscarResumoSistema(): Promise<ResumoSistema> {
+  const r = await chamar("/admin/relatorios/resumo");
+  return ((await r.json()) as { resumo: ResumoSistema }).resumo;
+}
 
-  const aba = window.open("", "_blank"); //Abre nova aba
+export async function buscarCursosRelatorio(): Promise<CursoRelatorio[]> {
+  const r = await chamar("/admin/relatorios/cursos");
+  return (await r.json()) as CursoRelatorio[];
+}
+
+export async function exportarCsv() {
+  const r = await chamar("/admin/relatorios/cursos/exportar");
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "relatorio_cursos_ifce.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function buscarUsuarios(): Promise<UsuarioLista[]> {
+  const r = await chamar("/users");
+  return (await r.json()) as UsuarioLista[];
+}
+
+export type HistoricoInscricao = {
+  id?: string;
+  alteracao: string;
+  descricao: string;
+  statusAnterior: StatusInscricao;
+  statusAtual: StatusInscricao;
+  dataModificacao: string;
+  usuario?: { id: string; nome: string; emailInstitucional: string };
+};
+
+export type CategoriaDocumento =
+  | "RG"
+  | "CPF"
+  | "COMPROVANTE_RESIDENCIA"
+  | "COMPROVANTE_RENDA"
+  | "HISTORICO_ESCOLAR"
+  | "OUTRO";
+
+export type DocumentoInscricao = {
+  id: string;
+  nomeOriginal: string;
+  categoria: CategoriaDocumento | null;
+  tipoMime: string;
+  tamanho: number;
+  caminho: string;
+  criadoEm: string;
+};
+
+export type InscricaoDetalhe = Omit<InscricaoResumo, "aluno"> & {
+  aluno: InscricaoResumo["aluno"] & {
+    usuario: InscricaoResumo["aluno"]["usuario"] & { identidade?: { cpf: string } | null };
+  };
+  rendaFamiliar?: { rendaFamiliar: number; numeroPessoas: number } | null;
+  historico?: HistoricoInscricao[];
+  documentos?: DocumentoInscricao[];
+};
+
+export async function buscarInscricoes(status?: StatusInscricao): Promise<InscricaoResumo[]> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  const r = await chamar(`/inscricoes${query}`);
+  const dados = await r.json();
+  if (!Array.isArray(dados.inscricoes)) throw new Error("Resposta inválida ao listar inscrições.");
+  return dados.inscricoes as InscricaoResumo[];
+}
+
+export async function buscarInscricoesPendentes(): Promise<InscricaoResumo[]> {
+  return buscarInscricoes("PENDENTE");
+}
+
+export type MinhaInscricao = {
+  id: string;
+  data: string;
+  status: StatusInscricao;
+  curso: {
+    id: string;
+    nome: string;
+    dataInicio: string;
+    dataFim: string;
+    horarioInicio: string;
+    horarioFim: string;
+    carga_horaria: number;
+    Instituicao: { nome: string; campus: string } | null;
+  };
+  documentos: DocumentoInscricao[];
+  rendaFamiliar: { rendaFamiliar: number; numeroPessoas: number } | null;
+  historico: {
+    alteracao: string;
+    descricao: string;
+    statusAtual: StatusInscricao;
+    dataModificacao: string;
+  }[];
+};
+
+export async function buscarMinhasInscricoes(): Promise<MinhaInscricao[]> {
+  const r = await chamar("/inscricoes/minhas");
+  const dados = await r.json();
+  if (!Array.isArray(dados.inscricoes)) {
+    throw new Error("Resposta inválida ao buscar suas inscrições.");
+  }
+  return dados.inscricoes as MinhaInscricao[];
+}
+
+export async function salvarRendaFamiliar(
+  inscricaoId: string,
+  rendaFamiliar: number,
+  numeroPessoas: number,
+): Promise<void> {
+  await chamar(`/inscricoes/${encodeURIComponent(inscricaoId)}/renda`, {
+    method: "POST",
+    body: JSON.stringify({ rendaFamiliar, numeroPessoas }),
+  });
+}
+
+export async function enviarDocumentoInscricao(
+  inscricaoId: string,
+  arquivo: File,
+  categoria: CategoriaDocumento,
+): Promise<DocumentoInscricao> {
+  const fd = new FormData();
+  // "categoria" antes do arquivo: o multer só lê campos de texto que chegam antes.
+  fd.append("categoria", categoria);
+  fd.append("arquivo", arquivo);
+  const r = await chamar(`/inscricoes/${encodeURIComponent(inscricaoId)}/documentos`, {
+    method: "POST",
+    body: fd,
+  });
+  return ((await r.json()) as { documento: DocumentoInscricao }).documento;
+}
+
+export async function removerDocumentoInscricao(documentoId: string): Promise<void> {
+  await chamar(`/documentos/${encodeURIComponent(documentoId)}`, { method: "DELETE" });
+}
+
+export async function criarInscricao(cursoId: string): Promise<void> {
+  await chamar("/inscricoes", { method: "POST", body: JSON.stringify({ cursoId }) });
+}
+
+export async function buscarDetalhesInscricao(id: string): Promise<InscricaoDetalhe> {
+  const r = await chamar(`/inscricoes/${encodeURIComponent(id)}`);
+  const dados = await r.json();
+  if (!dados.inscricao) throw new Error("A API não retornou os detalhes da inscrição.");
+  return dados.inscricao as InscricaoDetalhe;
+}
+
+export async function buscarHistoricoInscricao(id: string): Promise<HistoricoInscricao[]> {
+  const r = await chamar(`/inscricoes/${encodeURIComponent(id)}/historico`);
+  const dados = await r.json();
+  return Array.isArray(dados.historico) ? dados.historico as HistoricoInscricao[] : [];
+}
+
+export async function aprovarInscricao(id: string): Promise<void> {
+  await chamar(`/inscricoes/${encodeURIComponent(id)}/aprovar`, { method: "PATCH" });
+}
+
+export async function rejeitarInscricao(id: string, motivo: string): Promise<void> {
+  await chamar(`/inscricoes/${encodeURIComponent(id)}/rejeitar`, {
+    method: "PATCH",
+    body: JSON.stringify({ motivo }),
+  });
+}
+
+export async function cancelarInscricao(id: string, motivo?: string): Promise<void> {
+  await chamar(`/inscricoes/${encodeURIComponent(id)}/cancelar`, {
+    method: "PATCH",
+    body: JSON.stringify(motivo ? { motivo } : {}),
+  });
+}
+
+export async function contarProfessores(): Promise<number> {
+  const r = await chamar("/professores");
+  const dados = await r.json();
+  return Array.isArray(dados) ? dados.length : 0;
+}
+
+export async function concederCargo(id: string, cargo: "ADMIN" | "DEPPI") {
+  await chamar("/admin/cadastro", {
+    method: "POST",
+    body: JSON.stringify({ id, cargo }),
+  });
+}
+
+type DadosInstituicao = Pick<
+  Instituicao,
+  "nome" | "cidade" | "campus" | "cnpj"
+>;
+
+export async function buscarInstituicoes(): Promise<Instituicao[]> {
+  const resposta = await chamar("/instituicao/");
+  const dados = await resposta.json();
+
+  if (!Array.isArray(dados)) {
+    throw new Error("Resposta inválida ao buscar instituições.");
+  }
+
+  return dados as Instituicao[];
+}
+
+export async function criarInstituicao(
+  dados: DadosInstituicao
+): Promise<void> {
+  await chamar("/instituicao/cadastrar", {
+    method: "POST",
+    body: JSON.stringify(dados),
+  });
+}
+
+export async function atualizarInstituicao(
+  id: string,
+  dados: DadosInstituicao
+): Promise<void> {
+  await chamar("/instituicao/atualizar", {
+    method: "PUT",
+    body: JSON.stringify({ id, ...dados }),
+  });
+}
+
+export async function excluirInstituicao(id: string): Promise<void> {
+  await chamar("/instituicao/excluir", {
+    method: "DELETE",
+    body: JSON.stringify({ id }),
+  });
+}
+
+export type DadosCurso = {
+  nome: string;
+  carga_horaria: number;
+  vagas: number;
+  dataInicio: string;
+  dataFim: string;
+  horarioInicio: string;
+  horarioFim: string;
+};
+
+export type DadosAtualizacaoCurso = Partial<DadosCurso> & {
+  status?: StatusCurso;
+};
+
+export async function buscarCursos(): Promise<Curso[]> {
+  const r = await chamar("/cursos");
+  return ((await r.json()) as { data: Curso[] }).data;
+}
+
+export async function buscarCurso(id: string): Promise<Curso> {
+  const r = await chamar(`/cursos/${id}`);
+  return ((await r.json()) as { data: Curso }).data;
+}
+
+export async function criarCurso(
+  dados: DadosCurso & { fkInstituicao: string }
+): Promise<Curso> {
+  const r = await chamar("/cursos", { method: "POST", body: JSON.stringify(dados) });
+  return ((await r.json()) as { data: Curso }).data;
+}
+
+export async function atualizarCurso(
+  id: string,
+  dados: DadosAtualizacaoCurso
+): Promise<Curso> {
+  const r = await chamar(`/cursos/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(dados),
+  });
+
+  return ((await r.json()) as { data: Curso }).data;
+}
+
+export async function excluirCurso(id: string): Promise<void> {
+  await chamar(`/cursos/${id}`, { method: "DELETE" });
+}
+
+export async function enviarCapa(id: string, arquivo: File): Promise<void> {
+  const fd = new FormData();
+  fd.append("cover", arquivo);
+  await chamar(`/cursos/${id}/capa`, { method: "POST", body: fd });
+}
+
+function extrairUrlCapa(valor: unknown): string | null {
+  if (typeof valor === "string") {
+    const texto = valor.trim();
+
+    if (!texto) return null;
+
+    if (/^https?:\/\//i.test(texto)) {
+      return texto;
+    }
+
+    if (texto.startsWith("/")) {
+      return new URL(texto, API_URL).toString();
+    }
+
+    return null;
+  }
+
+  if (valor && typeof valor === "object") {
+    const objeto = valor as Record<string, unknown>;
+
+    const camposUrl = [
+      "url",
+      "capaUrl",
+      "coverUrl",
+      "publicUrl",
+      "signedUrl",
+      "signedURL",
+    ];
+
+    for (const campo of camposUrl) {
+      const resultado = extrairUrlCapa(objeto[campo]);
+
+      if (resultado) return resultado;
+    }
+
+    const camposAninhados = [
+      "data",
+      "capa",
+      "cover",
+      "imagem",
+      "arquivo",
+    ];
+
+    for (const campo of camposAninhados) {
+      const resultado = extrairUrlCapa(objeto[campo]);
+
+      if (resultado) return resultado;
+    }
+  }
+
+  return null;
+}
+
+export async function buscarUrlCapa(
+  id: string
+): Promise<string | null> {
+  const r = await chamar(`/cursos/${id}/capa`, {
+    cache: "no-store",
+  });
+
+  const tipo = r.headers.get("content-type")?.toLowerCase() ?? "";
+
+  if (tipo.startsWith("image/")) {
+    const imagem = await r.blob();
+    return URL.createObjectURL(imagem);
+  }
+
+  const texto = (await r.text()).trim();
+
+  if (!texto) return null;
+
   try {
-    const resposta = await apiFetch(`/documentos/${documentoId}/url`); //Faz a requisição no back
-    const { url } = (await resposta.json()) as { url: string }; //Transforma a resposta em JSON
-    if (aba) aba.location.href = url; //Direciona nova aba para o documento
-    else window.location.href = url;
-  } catch (erro) { //Trata erros
-    aba?.close();
-    throw erro;
+    const dados: unknown = JSON.parse(texto);
+
+    return extrairUrlCapa(dados) ?? extrairUrlCapa(texto);
+  } catch {
+    return extrairUrlCapa(texto);
   }
 }

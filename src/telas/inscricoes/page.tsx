@@ -1,27 +1,22 @@
 "use client";
 
-import { abrirDocumento } from "../../lib/api";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type {
-  InscricaoResumo,
-  StatusInscricao,
-  HistoricoInscricao,
-  InscricaoDetalhe,
-  DocumentoInscricao,
-} from "../../types";
+import type { InscricaoResumo, StatusInscricao } from "../../types";
 import {
   aprovarInscricao,
   buscarDetalhesInscricao,
   cancelarInscricao,
   buscarHistoricoInscricao,
   buscarInscricoes,
-  buscarDocumentosInscricao,
   rejeitarInscricao,
-} from "../../services/inscricoesService";
+  type HistoricoInscricao,
+  type InscricaoDetalhe,
+} from "../../lib/api";
 import { Avatar } from "../../components/ui/Avatar";
 import { Icone } from "../../components/ui/Icone";
 import { useSessao } from "../../components/layout/SessaoContext";
 import { MinhasInscricoesAlunoPage } from "./aluno";
+import { formatarTamanho, moeda, resumoObrigatorios, rotuloCategoria } from "../../lib/documentos";
 
 const POR_PAGINA = 8;
 const FILTROS: { valor: StatusInscricao | "TODAS"; rotulo: string }[] = [
@@ -56,23 +51,6 @@ function classeStatus(status: StatusInscricao) {
   })[status];
 }
 
-function categoriaDocumentoLabel(categoria?: string | null) {
-  return ({
-    RG: "RG",
-    CPF: "CPF",
-    COMPROVANTE_RESIDENCIA: "Comprovante de residência",
-    COMPROVANTE_RENDA: "Comprovante de renda",
-    HISTORICO_ESCOLAR: "Histórico escolar",
-    OUTRO: "Outro",
-  } as Record<string, string>)[categoria ?? "OUTRO"] ?? "Outro";
-}
-
-function tamanhoDocumento(bytes: number) {
-  return bytes < 1024 * 1024
-    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
-    : `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
-}
-
 export function InscricoesPage() {
   const { papel } = useSessao();
   if (papel === "ALUNO") return <MinhasInscricoesAlunoPage />;
@@ -84,7 +62,6 @@ export function InscricoesPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [selecionada, setSelecionada] = useState<InscricaoDetalhe | null>(null);
   const [historico, setHistorico] = useState<HistoricoInscricao[]>([]);
-  const [documentos, setDocumentos] = useState<DocumentoInscricao[]>([]);
   const [carregandoDetalhes, setCarregandoDetalhes] = useState(false);
   const [acao, setAcao] = useState<"APROVAR" | "REJEITAR" | "CANCELAR" | null>(null);
   const [motivo, setMotivo] = useState("");
@@ -133,14 +110,12 @@ export function InscricoesPage() {
     setMensagem(null);
     setAcao(null);
     try {
-      const [detalhe, eventos, arquivos] = await Promise.all([
+      const [detalhe, eventos] = await Promise.all([
         buscarDetalhesInscricao(item.id),
         buscarHistoricoInscricao(item.id),
-        buscarDocumentosInscricao(item.id),
       ]);
       setSelecionada(detalhe);
       setHistorico(eventos);
-      setDocumentos(arquivos);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível consultar os detalhes.");
     } finally {
@@ -164,14 +139,12 @@ export function InscricoesPage() {
       setAcao(null);
       setMotivo("");
       await carregar();
-      const [detalhe, eventos, arquivos] = await Promise.all([
+      const [detalhe, eventos] = await Promise.all([
         buscarDetalhesInscricao(selecionada.id),
         buscarHistoricoInscricao(selecionada.id),
-        buscarDocumentosInscricao(selecionada.id),
       ]);
       setSelecionada(detalhe);
       setHistorico(eventos);
-      setDocumentos(arquivos);
     } catch (e) {
       setErroAcao(e instanceof Error ? e.message : "Não foi possível concluir a operação.");
     } finally {
@@ -182,12 +155,13 @@ export function InscricoesPage() {
   const fecharDetalhes = () => {
     if (!processando) {
       setSelecionada(null);
-      setDocumentos([]);
       setAcao(null);
       setMotivo("");
       setErroAcao(null);
     }
   };
+
+  const resumoDocs = resumoObrigatorios(selecionada?.documentos ?? []);
 
   return (
     <main className="mx-auto flex w-full max-w-[1500px] flex-col gap-6 px-8 py-7 max-[760px]:px-4 max-[760px]:py-5">
@@ -233,16 +207,18 @@ export function InscricoesPage() {
           </div>
         ) : <>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[850px] border-collapse text-left text-[13px]">
+            <table className="w-full min-w-[1020px] border-collapse text-left text-[13px]">
               <thead><tr className="bg-[#f7f6f3] text-[12px] font-medium text-texto-2">
-                <th className="px-5 py-3">Aluno</th><th className="px-4 py-3">E-mail</th><th className="px-4 py-3">Curso</th><th className="px-4 py-3">Data ↑</th><th className="px-4 py-3">Status</th><th className="w-10 px-3 py-3" />
+                <th className="px-5 py-3">Aluno</th><th className="px-4 py-3">E-mail</th><th className="px-4 py-3">Matrícula</th><th className="px-4 py-3">Curso</th><th className="px-4 py-3">Docs</th><th className="px-4 py-3">Data ↑</th><th className="px-4 py-3">Status</th><th className="w-10 px-3 py-3" />
               </tr></thead>
               <tbody>{visiveis.map((i) => <tr key={i.id} onClick={() => void abrirDetalhes(i)} tabIndex={0}
                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void abrirDetalhes(i); } }}
                 className="cursor-pointer border-t border-borda transition hover:bg-[#faf8f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-acento">
                 <td className="px-5 py-3"><div className="flex min-w-0 items-center gap-2.5"><Avatar nome={i.aluno?.usuario?.nome || "Aluno"} tamanho={30} /><span className="max-w-[180px] truncate font-medium text-texto">{i.aluno?.usuario?.nome || "Nome não informado"}</span></div></td>
                 <td className="max-w-[220px] truncate px-4 py-3 text-texto-2">{i.aluno?.usuario?.emailInstitucional || "E-mail não informado"}</td>
+                <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px] text-texto-2">{i.aluno?.matricula || "—"}</td>
                 <td className="max-w-[210px] px-4 py-3"><span className="block truncate font-medium">{i.curso?.nome || "Curso não informado"}</span></td>
+                <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px] text-texto-2">{i._count?.documentos ?? 0}</td>
                 <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px] text-texto-2">{dataCurta(i.data)}</td>
                 <td className="px-4 py-3"><span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${classeStatus(i.status)}`}><Icone nome={i.status === "PENDENTE" ? "schedule" : i.status === "DEFERIDO" ? "check_circle" : i.status === "INDEFERIDO" ? "cancel" : "info"} tamanho={13} />{nomeStatus(i.status)}</span></td>
                 <td className="px-3 py-3 text-right text-texto-3"><Icone nome="chevron_right" tamanho={19} /></td>
@@ -280,7 +256,8 @@ export function InscricoesPage() {
             <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
               <section className="rounded-xl border border-borda bg-cartao p-5"><h3 className="font-titulo text-sm font-semibold">Aluno</h3><dl className="mt-4 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
                 <div><dt className="text-xs text-texto-3">E-mail</dt><dd className="mt-1 break-all text-[13px] font-medium">{selecionada.aluno?.usuario?.emailInstitucional || "Não informado"}</dd></div>
-                <div><dt className="text-xs text-texto-3">Identificador</dt><dd className="mt-1 break-all font-mono text-[12px]">{selecionada.aluno?.usuario?.id || "—"}</dd></div>
+                <div><dt className="text-xs text-texto-3">Matrícula</dt><dd className="mt-1 break-all font-mono text-[12px]">{selecionada.aluno?.matricula || "—"}</dd></div>
+                <div><dt className="text-xs text-texto-3">CPF</dt><dd className="mt-1 break-all font-mono text-[12px]">{selecionada.aluno?.usuario?.identidade?.cpf || "—"}</dd></div>
                 <div><dt className="text-xs text-texto-3">Data da inscrição</dt><dd className="mt-1 text-[13px] font-medium">{dataHora(selecionada.data)}</dd></div>
                 <div><dt className="text-xs text-texto-3">ID da inscrição</dt><dd className="mt-1 break-all font-mono text-[12px]">{selecionada.id}</dd></div>
               </dl></section>
@@ -289,36 +266,23 @@ export function InscricoesPage() {
                 <div><dt className="text-xs text-texto-3">Vagas</dt><dd className="mt-1 text-[13px] font-medium">{selecionada.curso?.vagas ?? "—"}</dd></div>
                 <div><dt className="text-xs text-texto-3">Status</dt><dd className="mt-1 text-[13px] font-medium">{nomeStatus(selecionada.status)}</dd></div>
               </dl></section>
-              {selecionada.rendaFamiliar && <section className="rounded-xl border border-borda bg-cartao p-5 md:col-span-2"><h3 className="font-titulo text-sm font-semibold">Renda familiar</h3><dl className="mt-3 grid grid-cols-2 gap-4"><div><dt className="text-xs text-texto-3">Renda mensal da família</dt><dd className="mt-1 text-sm font-semibold">{Number(selecionada.rendaFamiliar.rendaFamiliar).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</dd></div><div><dt className="text-xs text-texto-3">Pessoas na casa</dt><dd className="mt-1 text-sm font-semibold">{selecionada.rendaFamiliar.numeroPessoas}</dd></div></dl></section>}
+              <section className="rounded-xl border border-borda bg-cartao p-5 md:col-span-2"><h3 className="font-titulo text-sm font-semibold">Renda familiar</h3>
+                {selecionada.rendaFamiliar ? <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div><dt className="text-xs text-texto-3">Renda mensal da família</dt><dd className="mt-1 text-sm font-semibold">{moeda(selecionada.rendaFamiliar.rendaFamiliar)}</dd></div>
+                  <div><dt className="text-xs text-texto-3">Pessoas na casa</dt><dd className="mt-1 text-sm font-semibold">{selecionada.rendaFamiliar.numeroPessoas}</dd></div>
+                  <div><dt className="text-xs text-texto-3">Renda per capita</dt><dd className="mt-1 text-sm font-semibold">{moeda(selecionada.rendaFamiliar.rendaFamiliar / Math.max(1, selecionada.rendaFamiliar.numeroPessoas))}</dd></div>
+                </dl> : <p className="mt-3 text-sm text-[#b45309]">O aluno ainda não informou a renda familiar.</p>}
+              </section>
+              <section className="rounded-xl border border-borda bg-cartao p-5 md:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-titulo text-sm font-semibold">Documentos</h3><span className={`text-xs font-semibold ${resumoDocs.faltando.length ? "text-[#b45309]" : "text-[#187747]"}`}>{resumoDocs.enviados} de {resumoDocs.total} obrigatórios</span></div>
+                {resumoDocs.faltando.length > 0 && <p className="mt-3 flex items-start gap-2 rounded-lg border border-[#f3cfa5] bg-[#fdebd7] px-3 py-2.5 text-[13px] text-[#9a3412]"><Icone nome="warning" tamanho={16} className="mt-px shrink-0" />Faltam: {resumoDocs.faltando.map((c) => c.rotulo).join(", ")}.</p>}
+                {(selecionada.documentos ?? []).length === 0 ? <p className="mt-3 text-sm text-texto-2">Nenhum documento enviado.</p> : <ul className="mt-3 space-y-2">{(selecionada.documentos ?? []).map((d) => <li key={d.id} className="flex items-center gap-3 rounded-lg border border-borda bg-fundo px-3.5 py-2.5">
+                  <Icone nome={d.tipoMime === "application/pdf" ? "picture_as_pdf" : "image"} tamanho={19} className="shrink-0 text-texto-3" />
+                  <div className="min-w-0 flex-1"><span className="block text-[13px] font-medium">{rotuloCategoria(d.categoria)}</span><span className="block truncate font-mono text-[11px] text-texto-3">{d.nomeOriginal} · {formatarTamanho(d.tamanho)}</span></div>
+                  <a href={d.caminho} target="_blank" rel="noopener noreferrer" aria-label={`Abrir ${d.nomeOriginal}`} className="grid size-8 shrink-0 place-items-center rounded-md text-acento hover:bg-trilho"><Icone nome="open_in_new" tamanho={18} /></a>
+                </li>)}</ul>}
+              </section>
             </div>
-
-            <section className="mt-4 rounded-xl border border-borda bg-cartao p-5 md:col-span-2">
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="font-titulo text-sm font-semibold">Documentos enviados</h3>
-                <span className="font-mono text-xs text-texto-3">{documentos.length}</span>
-              </div>
-              {documentos.length === 0 ? (
-                <p className="mt-3 text-sm text-texto-2">O aluno ainda não enviou documentos para esta inscrição.</p>
-              ) : (
-                <ul className="mt-3 divide-y divide-borda">
-                  {documentos.map((doc) => <li key={doc.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-                    <div className="flex min-w-0 items-start gap-2.5">
-                      <Icone nome="description" tamanho={18} className="mt-0.5 shrink-0 text-texto-3" />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{doc.nomeOriginal}</p>
-                        <p className="mt-0.5 text-xs text-texto-2">{categoriaDocumentoLabel(doc.categoria)} · {dataHora(doc.criadoEm)} · {tamanhoDocumento(doc.tamanho)}</p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => abrirDocumento(doc.id).catch((e) => alert(e.message))}
-                      className="inline-flex h-8 shrink-0 items-center rounded-md border border-borda px-3 text-xs font-semibold text-texto hover:bg-trilho"
-                    >
-                      Visualizar documento
-                    </button>                  </li>)}
-                </ul>
-              )}
-            </section>
 
             <section className="mt-4 rounded-xl border border-borda bg-cartao p-5"><h3 className="font-titulo text-sm font-semibold">Histórico da inscrição</h3>
               {historico.length === 0 ? <p className="mt-3 text-sm text-texto-2">Nenhuma alteração registrada.</p> : <ol className="mt-4 space-y-4">{historico.map((h, n) => <li key={h.id || `${h.dataModificacao}-${n}`} className="relative border-l-2 border-[#e9d4c8] pl-4"><span className="absolute -left-[5px] top-1 size-2 rounded-full bg-acento" /><div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-[13px]">{h.alteracao} · {h.statusAnterior} → {h.statusAtual}</strong><span className="font-mono text-[11px] text-texto-3">{dataHora(h.dataModificacao)}</span></div><p className="mt-1 text-[13px] text-texto-2">{h.descricao}</p>{h.usuario?.nome && <p className="mt-1 text-xs text-texto-3">Por {h.usuario.nome}</p>}</li>)}</ol>}
@@ -331,10 +295,10 @@ export function InscricoesPage() {
         <section role="dialog" aria-modal="true" aria-labelledby="titulo-confirmacao" className="w-full max-w-[500px] overflow-hidden rounded-xl border border-borda bg-cartao shadow-2xl">
           <div className="flex items-start justify-between gap-4 px-6 pb-4 pt-5"><div><h3 id="titulo-confirmacao" className="font-titulo text-lg font-semibold">{acao === "APROVAR" ? "Deferir inscrição" : acao === "REJEITAR" ? "Indeferir inscrição" : "Cancelar inscrição"}</h3><p className="mt-2 text-sm leading-relaxed text-texto-2">A inscrição de <strong className="text-texto">{selecionada.aluno?.usuario?.nome || "Aluno"}</strong> em <strong className="text-texto">{selecionada.curso?.nome || "este curso"}</strong> {acao === "APROVAR" ? "passará para “Deferida”." : acao === "REJEITAR" ? "passará para “Indeferida”. O motivo ficará registrado no histórico." : "será cancelada. Esta alteração ficará registrada no histórico."}</p></div><button type="button" onClick={() => setAcao(null)} disabled={processando} className="grid size-7 shrink-0 place-items-center rounded-md text-texto-3 hover:bg-trilho" aria-label="Fechar"><Icone nome="close" tamanho={18} /></button></div>
           <div className="px-6 pb-5">
-            {acao === "APROVAR" ? (selecionada.curso?.vagas <= 0 ? <div className="flex items-center gap-2 rounded-lg border border-[#f4c7c4] bg-[#fff4f3] px-3.5 py-3 text-[13px] text-[#a32620]"><Icone nome="error" tamanho={17} />Não há vagas disponíveis neste curso.</div> : <div className="flex items-center gap-2 rounded-lg border border-[#b9e4c9] bg-[#eff9f2] px-3.5 py-3 text-[13px] text-[#187747]"><Icone nome="check_circle" tamanho={17} />Confirme para registrar o deferimento desta inscrição.</div>) : <label className="block"><span className="mb-2 block text-sm font-medium">Motivo (opcional)</span><textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={255} rows={4} placeholder={acao === "REJEITAR" ? "Descreva o motivo do indeferimento" : "Descreva o motivo do cancelamento"} className="w-full resize-y rounded-lg border border-borda bg-fundo px-3 py-2.5 text-sm outline-none focus:border-link" /><span className="mt-1 flex justify-between text-[11px] text-texto-3"><span>Entre 3 e 255 caracteres, se informado</span><span className="font-mono">{motivo.length} / 255</span></span></label>}
+            {acao === "APROVAR" ? (selecionada.curso?.vagas <= 0 ? <div className="flex items-center gap-2 rounded-lg border border-[#f4c7c4] bg-[#fff4f3] px-3.5 py-3 text-[13px] text-[#a32620]"><Icone nome="error" tamanho={17} />Não há vagas disponíveis neste curso.</div> : <div className="flex items-center gap-2 rounded-lg border border-[#b9e4c9] bg-[#eff9f2] px-3.5 py-3 text-[13px] text-[#187747]"><Icone nome="check_circle" tamanho={17} />{resumoDocs.faltando.length > 0 || !selecionada.rendaFamiliar ? "Atenção: há documentos obrigatórios ou renda pendentes. Confirme apenas se estiver de acordo." : "Confirme para registrar o deferimento desta inscrição."}</div>) : <label className="block"><span className="mb-2 block text-sm font-medium">Motivo <span className="font-normal text-texto-3">({acao === "REJEITAR" ? "obrigatório" : "opcional"})</span></span><textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={255} rows={4} placeholder={acao === "REJEITAR" ? "Descreva o motivo do indeferimento" : "Descreva o motivo do cancelamento"} className="w-full resize-y rounded-lg border border-borda bg-fundo px-3 py-2.5 text-sm outline-none focus:border-link" /><span className="mt-1 flex justify-between text-[11px] text-texto-3"><span>{acao === "REJEITAR" ? "Entre 3 e 255 caracteres" : "Entre 3 e 255 caracteres, se informado"}</span><span className="font-mono">{motivo.length} / 255</span></span></label>}
             {erroAcao && <p role="alert" className="mt-3 rounded-lg border border-[#f4c7c4] bg-[#fff4f3] px-3 py-2 text-sm text-[#a32620]">{erroAcao}</p>}
           </div>
-          <div className="flex justify-end gap-2 border-t border-borda px-6 py-4"><button type="button" disabled={processando} onClick={() => { setAcao(null); setMotivo(""); setErroAcao(null); }} className="h-10 rounded-lg border border-borda bg-cartao px-4 text-sm font-medium hover:bg-trilho">Voltar</button><button type="button" disabled={processando || (acao === "APROVAR" && selecionada.curso?.vagas <= 0) || (acao === "REJEITAR" && motivo.trim().length > 0 && motivo.trim().length < 3) || (acao === "CANCELAR" && motivo.trim().length > 0 && motivo.trim().length < 3)} onClick={() => void confirmarAcao()} className={`inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50 ${acao === "APROVAR" ? "bg-[#b83d0b] hover:bg-[#9f3308]" : "bg-[#b42318] hover:bg-[#941d14]"}`}>{processando ? "Processando..." : <><Icone nome={acao === "APROVAR" ? "check_circle" : acao === "REJEITAR" ? "cancel" : "block"} tamanho={16} />{acao === "APROVAR" ? "Deferir inscrição" : acao === "REJEITAR" ? "Indeferir inscrição" : "Cancelar inscrição"}</>}</button></div>
+          <div className="flex justify-end gap-2 border-t border-borda px-6 py-4"><button type="button" disabled={processando} onClick={() => { setAcao(null); setMotivo(""); setErroAcao(null); }} className="h-10 rounded-lg border border-borda bg-cartao px-4 text-sm font-medium hover:bg-trilho">Voltar</button><button type="button" disabled={processando || (acao === "APROVAR" && selecionada.curso?.vagas <= 0) || (acao === "REJEITAR" && motivo.trim().length < 3) || (acao === "CANCELAR" && motivo.trim().length > 0 && motivo.trim().length < 3)} onClick={() => void confirmarAcao()} className={`inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50 ${acao === "APROVAR" ? "bg-[#b83d0b] hover:bg-[#9f3308]" : "bg-[#b42318] hover:bg-[#941d14]"}`}>{processando ? "Processando..." : <><Icone nome={acao === "APROVAR" ? "check_circle" : acao === "REJEITAR" ? "cancel" : "block"} tamanho={16} />{acao === "APROVAR" ? "Deferir inscrição" : acao === "REJEITAR" ? "Indeferir inscrição" : "Cancelar inscrição"}</>}</button></div>
         </section>
       </div>}
     </main>

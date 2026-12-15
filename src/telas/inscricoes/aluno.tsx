@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icone } from "../../components/ui/Icone";
 import { useSessao } from "../../components/layout/SessaoContext";
-import { buscarMinhasInscricoes } from "../../services/inscricoesService";
-import type { MinhaInscricao, StatusInscricao } from "../../types";
+import { buscarMinhasInscricoes, type MinhaInscricao } from "../../lib/api";
+import { resumoObrigatorios } from "../../lib/documentos";
+import type { StatusInscricao } from "../../types";
 
 type Filtro = "TODAS" | StatusInscricao;
 const STATUS: Record<StatusInscricao, { rotulo: string; classe: string; icone: string }> = {
@@ -21,37 +22,26 @@ function dataBR(valor: string) {
 }
 
 type ItemTela = {
-  id: string;
-  curso: string;
-  instituicao: string;
-  data: string;
-  situacao: StatusInscricao;
-  documentos: number;
+  id: string; curso: string; instituicao: string; data: string;
+  situacao: StatusInscricao; documentos: number; obrigatorios: string; original: MinhaInscricao;
 };
 
 export function MinhasInscricoesAlunoPage() {
-  const router = useRouter();
   const { usuario } = useSessao();
+  const router = useRouter();
   const [dados, setDados] = useState<MinhaInscricao[]>([]);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("TODAS");
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
 
-  async function carregar() {
-    setCarregando(true);
-    setErro(null);
-    try {
-      setDados(await buscarMinhasInscricoes());
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível carregar suas inscrições.");
-    } finally {
-      setCarregando(false);
-    }
-  }
-
   useEffect(() => {
-    void carregar();
+    let ativo = true;
+    buscarMinhasInscricoes()
+      .then((lista) => { if (ativo) setDados(lista); })
+      .catch((e: unknown) => { if (ativo) setErro(e instanceof Error ? e.message : "Não foi possível carregar suas inscrições."); })
+      .finally(() => { if (ativo) setCarregando(false); });
+    return () => { ativo = false; };
   }, []);
 
   const todos: ItemTela[] = useMemo(() => dados.map((item) => ({
@@ -61,6 +51,8 @@ export function MinhasInscricoesAlunoPage() {
     data: dataBR(item.data),
     situacao: item.status,
     documentos: item.documentos?.length ?? 0,
+    obrigatorios: (() => { const r = resumoObrigatorios(item.documentos ?? []); return `${r.enviados}/${r.total}`; })(),
+    original: item,
   })), [dados]);
 
   const itens = useMemo(() => todos.filter((item) => {
@@ -69,18 +61,14 @@ export function MinhasInscricoesAlunoPage() {
     return correspondeTexto && (filtro === "TODAS" || item.situacao === filtro);
   }), [todos, busca, filtro]);
 
-  function abrirInscricao(id: string) {
-    router.push(`/inscricoes/${encodeURIComponent(id)}`);
-  }
-
   return (
     <main className="mx-auto flex w-full max-w-[1500px] flex-col gap-5 px-8 py-7 max-[760px]:px-4 max-[760px]:py-5">
       <header>
         <h1 className="font-titulo text-[28px] font-bold leading-tight tracking-[-0.025em]">Minhas inscrições</h1>
-        <p className="mt-1 text-sm text-texto-2">Acompanhe suas inscrições e consulte os documentos enviados.</p>
+        <p className="mt-1 text-sm text-texto-2">Acompanhe suas inscrições, envie documentos e informe a renda da família.</p>
       </header>
 
-      {erro && <div role="alert" className="flex flex-wrap items-center gap-2.5 rounded-lg border border-[#f1b8b5] bg-[#fff0ef] px-3.5 py-3 text-[13px] leading-relaxed text-[#b42318]"><Icone nome="warning" tamanho={18} /><span className="flex-1">{erro}</span><button type="button" className="underline" onClick={() => void carregar()}>Tentar novamente</button></div>}
+      {erro && <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-[#f1b8b5] bg-[#fff0ef] px-3.5 py-3 text-[13px] leading-relaxed text-[#b42318]"><Icone nome="warning" tamanho={18} className="mt-px shrink-0" /><span>{erro}</span><button className="ml-auto underline" onClick={() => { setCarregando(true); setErro(null); buscarMinhasInscricoes().then(setDados).catch((e: unknown) => setErro(e instanceof Error ? e.message : "Falha ao carregar inscrições.")).finally(() => setCarregando(false)); }}>Tentar novamente</button></div>}
 
       <section className="overflow-hidden rounded-xl border border-borda bg-cartao">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-borda px-4 py-3.5">
@@ -110,17 +98,18 @@ export function MinhasInscricoesAlunoPage() {
               <tbody>{itens.map((item) => { const status = STATUS[item.situacao]; return <tr key={item.id} className="border-t border-borda hover:bg-fundo/70">
                 <td className="px-4 py-4 font-medium text-texto">{item.curso}</td><td className="px-4 py-4 text-texto-2">{item.instituicao}</td><td className="px-4 py-4 font-mono text-[12px]">{item.data}</td>
                 <td className="px-4 py-4"><span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${status.classe}`}><Icone nome={status.icone} tamanho={13} />{status.rotulo}</span></td>
-                <td className="px-4 py-4 font-mono text-[12px]">{item.documentos} enviado(s)</td><td className="px-4 py-4 text-right"><button type="button" aria-label={`Ver detalhes de ${item.curso}`} onClick={() => abrirInscricao(item.id)} className="grid size-8 place-items-center rounded-md text-texto-3 hover:bg-trilho hover:text-texto"><Icone nome="chevron_right" /></button></td>
+                <td className="px-4 py-4 font-mono text-[12px]">{item.obrigatorios} obrigatórios</td><td className="px-4 py-4 text-right"><button type="button" aria-label={`Ver detalhes de ${item.curso}`} onClick={() => router.push(`/inscricoes/${item.id}`)} className="grid size-8 place-items-center rounded-md text-texto-3 hover:bg-trilho hover:text-texto"><Icone nome="chevron_right" /></button></td>
               </tr>; })}</tbody>
             </table>
           </div>
-          <div className="divide-y divide-borda md:hidden">{itens.map((item) => { const status = STATUS[item.situacao]; return <button key={item.id} type="button" onClick={() => abrirInscricao(item.id)} className="flex w-full flex-col gap-2.5 p-4 text-left hover:bg-fundo/70">
-            <span className="font-semibold">{item.curso}</span><span className="text-xs text-texto-2">{item.instituicao}</span><span className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold ${status.classe}`}><Icone nome={status.icone} tamanho={13} />{status.rotulo}</span><span className="font-mono">{item.documentos} documento(s)</span></span>
+          <div className="divide-y divide-borda md:hidden">{itens.map((item) => { const status = STATUS[item.situacao]; return <button key={item.id} type="button" onClick={() => router.push(`/inscricoes/${item.id}`)} className="flex w-full flex-col gap-2.5 p-4 text-left hover:bg-fundo/70">
+            <span className="font-semibold">{item.curso}</span><span className="text-xs text-texto-2">{item.instituicao}</span><span className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold ${status.classe}`}><Icone nome={status.icone} tamanho={13} />{status.rotulo}</span><span className="font-mono">{item.obrigatorios} obrigatórios</span></span>
           </button>; })}</div>
         </>}
       </section>
 
       <p className="text-xs text-texto-3">Área do aluno · {usuario.nome}</p>
+
     </main>
   );
 }

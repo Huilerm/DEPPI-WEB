@@ -38,8 +38,12 @@ export interface InscricaoResumo {
   id: string;
   data: string;
   status: StatusInscricao;
-  aluno: { usuario: { id: string; nome: string; emailInstitucional: string } };
+  aluno: {
+    matricula?: string;
+    usuario: { id: string; nome: string; emailInstitucional: string };
+  };
   curso: { id: string; nome: string; vagas: number };
+  _count?: { documentos: number };
 }
 
 export interface ContagemPorStatus<S extends string> {
@@ -75,93 +79,4 @@ export interface CursoRelatorio {
   nome: string;
   status: StatusCurso;
   _count: { inscricao: number };
-}
-
-export interface ProfessorUsuario {
-  id: string;
-  nome: string;
-  nomeSocial: string | null;
-  emailInstitucional: string;
-  emailSecundario: string | null;
-}
-
-export interface Professor {
-  id: string;
-  siape: string;
-  emailSiape: string | null;
-  emailNotificacoes: string | null;
-  emailClassroom: string | null;
-  telefonesInstitucionais: string[];
-  telefonesPessoais: string[];
-  emPGD: boolean | null;
-  titulacao: string | null;
-  escolaridade: string | null;
-  setorSuap: string | null;
-  lotacaoSiape: string | null;
-  situacao: string | null;
-  regimeTrabalho: string | null;
-  jornadaTrabalho: string | null;
-  usuario: ProfessorUsuario;
-}
-
-export interface MinhaInscricao {
-  id: string;
-  data: string;
-  status: StatusInscricao;
-
-  curso?: {
-    id?: string;
-    nome: string;
-    vagas?: number;
-    Instituicao?: {
-      nome?: string;
-      campus?: string;
-    };
-  };
-
-  documentos?: DocumentoInscricao[];
-
-  rendaFamiliar?: {
-    rendaFamiliar: number;
-    numeroPessoas: number;
-  } | null;
-}
-
-export type CategoriaDocumento =
-  | "RG"
-  | "CPF"
-  | "COMPROVANTE_RESIDENCIA"
-  | "COMPROVANTE_RENDA"
-  | "HISTORICO_ESCOLAR"
-  | "OUTRO";
-
-export interface DocumentoInscricao {
-  id: string;
-  categoria: CategoriaDocumento | null;
-  nomeOriginal: string;
-  caminho: string;
-  tamanho: number;
-  tipoMime?: string;
-  criadoEm: string;
-}
-
-export interface RendaFamiliar {
-  rendaFamiliar: number;
-  numeroPessoas: number;
-}
-
-export interface InscricaoDetalhe extends InscricaoResumo {
-  rendaFamiliar?: RendaFamiliar | null;
-}
-
-export interface HistoricoInscricao {
-  id: string;
-  alteracao: string;
-  statusAnterior: StatusInscricao | null;
-  statusAtual: StatusInscricao;
-  dataModificacao: string;
-  descricao: string;
-  usuario?: {
-    nome?: string;
-  } | null;
 }

@@ -1,5 +1,5 @@
-import { DetalheInscricaoAlunoPage } from "../../../../telas/inscricoes/detalhe-aluno";
+import { InscricaoAlunoDetalhePage } from "../../../../telas/inscricoes/aluno-detalhe";
 
 export default function Page() {
-  return <DetalheInscricaoAlunoPage />;
+  return <InscricaoAlunoDetalhePage />;
 }

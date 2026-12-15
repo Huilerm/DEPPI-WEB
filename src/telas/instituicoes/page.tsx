@@ -17,7 +17,7 @@ import {
     criarInstituicao,
     atualizarInstituicao,
     excluirInstituicao
-} from "../../services/instituicoesService";
+} from "../../lib/api";
 
 
 type FormularioInstituicao = Pick<

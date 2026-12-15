@@ -8,6 +8,7 @@ import { Icone } from "../../components/ui/Icone";
 import { useSessao } from "../../components/layout/SessaoContext";
 import { STATUS, dataBR, hora } from "./util";
 import { AVISO_ERRO, BTN_PRIM, PAGINA, SELO, TOPO, CAPA_FUNDO } from "../../components/ui/estilos";
+import { primeiroNome, saudacao } from "../../lib/formatadores";
 
 const FILTRO_SELECT =
   "h-10 rounded-lg border border-borda bg-cartao pl-3 pr-6 text-[13px] text-texto seta-select";
@@ -15,10 +16,16 @@ const FILTRO_SELECT =
 const FILTRO_SELECT_INST =
   "h-10 w-[175px] min-w-[175px] shrink-0 rounded-lg border border-borda bg-cartao pl-3 pr-7 text-[13px] text-texto seta-select";
 
-export function CursosPage() {
+export function CursosPage({
+  modo = "cursos",
+  nomeUsuario = "",
+}: {
+  modo?: "cursos" | "inicio";
+  nomeUsuario?: string;
+}) {
   const router = useRouter();
   const { papel } = useSessao();
-  const podeGerenciar = papel === "ADMIN" || papel === "DEPPI";
+  const podeGerenciar = papel === "ADMIN" || papel === "DEPPI" || papel === "PROFESSOR";
   const [cursos, setCursos] = useState<Curso[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -100,8 +107,17 @@ export function CursosPage() {
     <div className={PAGINA}>
       <div className={TOPO}>
         <div>
-          <h1>Cursos</h1>
-          <p>{cursos.length} cursos em {instituicoes.length} instituições</p>
+          {modo === "inicio" ? (
+            <>
+              <h1>{saudacao()}, {primeiroNome(nomeUsuario)}</h1>
+              <p>Cursos de extensão cadastrados</p>
+            </>
+          ) : (
+            <>
+              <h1>Cursos</h1>
+              <p>{cursos.length} cursos em {instituicoes.length} instituições</p>
+            </>
+          )}
         </div>
         {podeGerenciar && <button className={BTN_PRIM} onClick={() => router.push("/cursos/novo")}>+ Novo curso</button>}
       </div>

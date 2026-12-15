@@ -20,7 +20,7 @@ const ITENS = {
 
 const MENU: Record<Cargo, (keyof typeof ITENS)[]> = {
   ALUNO: ["inicio", "cursos", "minhasInscricoes", "perfil"],
-  PROFESSOR: ["inicio", "perfil"],
+  PROFESSOR: ["inicio", "cursos", "perfil"],
   DEPPI: ["inicio", "cursos", "inscricoes", "professores", "perfil"],
   ADMIN: ["inicio", "cursos", "instituicoes", "usuarios", "relatorios", "perfil"],
 };
